@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Simple Chat P2P</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #6366f1;
+            --bg: #0f172a;
+            --sidebar-bg: #1e293b;
+            --glass: rgba(255, 255, 255, 0.05);
+            --text: #f8fafc;
+            --text-dim: #94a3b8;
+            --border: rgba(255, 255, 255, 0.1);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Montserrat', sans-serif; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+            position: fixed;
+            width: 100%;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 350px;
+            background: var(--sidebar-bg);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+        }
+
+        .user-profile {
+            padding: 20px;
+            background: rgba(0,0,0,0.2);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .sidebar-title {
+            font-weight: 800;
+            font-size: 1.1rem;
+            letter-spacing: 0.5px;
+            color: var(--text);
+            text-transform: uppercase;
+        }
+
+        .my-id-box {
+            font-size: 0.75rem;
+            background: var(--glass);
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: 10px;
+            word-break: break-all;
+            border: 1px solid var(--primary);
+            color: #10b981;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .contacts-list { flex: 1; overflow-y: auto; }
+
+        .contact-item {
+            padding: 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.03);
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .contact-item.active { background: var(--primary); }
+        .contact-name { font-weight: 800; display: block; font-size: 0.95rem; }
+        .contact-last-msg { font-size: 0.8rem; opacity: 0.6; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+
+        /* Main Chat Area */
+        .main-chat {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        }
+
+        .chat-header {
+            height: 70px;
+            padding: 0 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .mobile-menu-btn { display: none; background: none; border: none; color: white; font-size: 1.5rem; margin-right: 15px; }
+
+        #messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .msg {
+            max-width: 80%;
+            padding: 10px 15px;
+            border-radius: 18px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            line-height: 1.4;
+        }
+
+        .sent { align-self: flex-end; background: var(--primary); border-bottom-right-radius: 4px; }
+        .received { align-self: flex-start; background: rgba(255,255,255,0.1); border-bottom-left-radius: 4px; }
+
+        .msg-footer {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 5px;
+            margin-top: 4px;
+            font-size: 0.65rem;
+            font-weight: 700;
+        }
+
+        .ticks { letter-spacing: -2px; opacity: 0.8; }
+
+        .input-area {
+            padding: 15px 20px;
+            background: rgba(0,0,0,0.3);
+            display: flex;
+            gap: 10px;
+            padding-bottom: calc(15px + env(safe-area-inset-bottom));
+        }
+
+        input {
+            width: 100%;
+            padding: 12px 18px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: rgba(0,0,0,0.2);
+            color: white;
+            outline: none;
+            font-size: 1rem;
+        }
+
+        button.send-btn {
+            background: var(--primary);
+            border: none;
+            color: white;
+            padding: 0 20px;
+            border-radius: 12px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        @media (max-width: 768px) {
+            .sidebar { position: absolute; left: 0; top: 0; bottom: 0; transform: translateX(-100%); width: 85%; }
+            .sidebar.open { transform: translateX(0); box-shadow: 20px 0 50px rgba(0,0,0,0.8); }
+            .mobile-menu-btn { display: block; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="sidebar" id="sidebar">
+    <div class="user-profile">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="sidebar-title">Simple Chat</span>
+            <button onclick="toggleMenu()" class="mobile-menu-btn">✕</button>
+        </div>
+        <input type="text" id="my-name-input" placeholder="Никнейм" style="margin-top: 15px;">
+        <div class="my-id-box" id="my-peer-id" onclick="copyId()">Загрузка ID...</div>
+    </div>
+    <div style="padding: 15px;">
+        <input type="text" id="connect-id-input" placeholder="ID друга">
+        <button onclick="addContact()" style="width:100%; margin-top:10px; height:48px; background:var(--primary); border:none; border-radius:12px; color:white; font-weight:800; cursor:pointer; font-size: 0.9rem;">НАЧАТЬ ЧАТ</button>
+    </div>
+    <div class="contacts-list" id="contacts-container"></div>
+    <div style="padding: 15px; display: flex; gap: 5px;">
+        <button onclick="exportHistory()" style="flex:1; padding:10px; background:var(--glass); color:white; border:none; border-radius:8px; font-size:0.7rem; font-weight:700;">LOG TXT</button>
+        <button onclick="clearAll()" style="flex:1; padding:10px; background:rgba(239,68,68,0.1); color:#ef4444; border:none; border-radius:8px; font-size:0.7rem; font-weight:700;">ОЧИСТИТЬ</button>
+    </div>
+</div>
+
+<div class="main-chat">
+    <div class="chat-header">
+        <div style="display: flex; align-items: center;">
+            <button class="mobile-menu-btn" onclick="toggleMenu()">☰</button>
+            <div>
+                <div id="chat-title" style="font-weight: 800;">Выберите контакт</div>
+                <div id="chat-status" style="font-size: 0.7rem; opacity: 0.6;">...</div>
+            </div>
+        </div>
+        <button onclick="renameContact()" id="rename-btn" style="display:none; background:var(--glass); color:white; border:1px solid var(--border); padding:6px 12px; border-radius:8px; font-size:0.7rem; font-weight: 700;">ИМЯ</button>
+    </div>
+
+    <div id="messages"></div>
+
+    <div class="input-area" id="input-container" style="display: none;">
+        <input type="text" id="msg-input" placeholder="Сообщение...">
+        <button class="send-btn" onclick="sendMsg()">➤</button>
+    </div>
+</div>
+
+<script>
+    const peer = new Peer();
+    let currentPeerId = null;
+    let connections = {};
+    let db = JSON.parse(localStorage.getItem('p2p_final_db')) || {};
+
+    peer.on('open', id => {
+        document.getElementById('my-peer-id').innerText = id;
+        document.getElementById('my-name-input').value = localStorage.getItem('my_name') || 'User_' + id.slice(0,4);
+    });
+
+    peer.on('connection', conn => setupConn(conn));
+
+    function setupConn(conn) {
+        connections[conn.peer] = conn;
+        conn.on('open', () => {
+            if (!db[conn.peer]) db[conn.peer] = { name: conn.peer, history: [] };
+            saveDb(); renderContacts();
+            if (currentPeerId === conn.peer) {
+                document.getElementById('chat-status').innerText = 'В сети';
+                conn.send({ type: 'read_all' });
+            }
+        });
+
+        conn.on('data', data => {
+            if (data.type === 'delivered') return updateStatus(conn.peer, data.id, 'delivered');
+            if (data.type === 'read_all') return markRead(conn.peer);
+
+            const msgId = data.id || Date.now();
+            pushMsg(conn.peer, data.text, 'received', data.user, msgId);
+            conn.send({ type: 'delivered', id: msgId });
+            if (currentPeerId === conn.peer && document.hasFocus()) conn.send({ type: 'read_all' });
+        });
+    }
+
+    function pushMsg(peerId, text, type, user, id) {
+        if (!db[peerId]) db[peerId] = { name: peerId, history: [] };
+        const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+        db[peerId].history.push({ id, text, type, time, user, status: 'sent' });
+        db[peerId].lastMsg = text;
+        saveDb(); renderContacts();
+        if (currentPeerId === peerId) renderMessages();
+    }
+
+    function renderMessages() {
+        const cont = document.getElementById('messages');
+        cont.innerHTML = '';
+        if (!currentPeerId || !db[currentPeerId]) return;
+        
+        db[currentPeerId].history.forEach(m => {
+            const div = document.createElement('div');
+            div.className = `msg ${m.type}`;
+            let ticks = m.type === 'sent' ? (m.status === 'read' ? '✓✓' : (m.status === 'delivered' ? '✓' : '')) : '';
+            div.innerHTML = `<div>${m.text}</div><div class="msg-footer"><span>${m.time}</span><span class="ticks">${ticks}</span></div>`;
+            cont.appendChild(div);
+        });
+        cont.scrollTop = cont.scrollHeight;
+    }
+
+    function sendMsg() {
+        const inp = document.getElementById('msg-input');
+        const text = inp.value.trim();
+        if (text && currentPeerId) {
+            const id = Date.now();
+            const myName = document.getElementById('my-name-input').value;
+            localStorage.setItem('my_name', myName);
+            if (connections[currentPeerId]?.open) connections[currentPeerId].send({ text, user: myName, id });
+            pushMsg(currentPeerId, text, 'sent', myName, id);
+            inp.value = '';
+        }
+    }
+
+    function selectChat(id) {
+        currentPeerId = id;
+        document.getElementById('chat-title').innerText = db[id].name;
+        document.getElementById('input-container').style.display = 'flex';
+        document.getElementById('rename-btn').style.display = 'block';
+        if (!connections[id]) setupConn(peer.connect(id));
+        else if (connections[id].open) connections[id].send({ type: 'read_all' });
+        renderContacts(); renderMessages();
+        if (window.innerWidth <= 768) toggleMenu();
+    }
+
+    function renderContacts() {
+        const cont = document.getElementById('contacts-container');
+        cont.innerHTML = '';
+        Object.keys(db).forEach(id => {
+            const div = document.createElement('div');
+            div.className = `contact-item ${currentPeerId === id ? 'active' : ''}`;
+            div.onclick = () => selectChat(id);
+            div.innerHTML = `<span class="contact-name">${db[id].name}</span><span class="contact-last-msg">${db[id].lastMsg || 'Нет сообщений'}</span>`;
+            cont.appendChild(div);
+        });
+    }
+
+    function updateStatus(peerId, msgId, stat) {
+        const m = db[peerId]?.history.find(x => x.id === msgId);
+        if (m && m.status !== 'read') m.status = stat;
+        saveDb(); if (currentPeerId === peerId) renderMessages();
+    }
+
+    function markRead(peerId) {
+        db[peerId]?.history.forEach(m => { if(m.type === 'sent') m.status = 'read'; });
+        saveDb(); if (currentPeerId === peerId) renderMessages();
+    }
+
+    function addContact() {
+        const id = document.getElementById('connect-id-input').value.trim();
+        if (id && id !== peer.id) {
+            if (!db[id]) db[id] = { name: id, history: [] };
+            selectChat(id);
+            document.getElementById('connect-id-input').value = '';
+        }
+    }
+
+    function toggleMenu() { document.getElementById('sidebar').classList.toggle('open'); }
+    function saveDb() { localStorage.setItem('p2p_final_db', JSON.stringify(db)); }
+    function copyId() { navigator.clipboard.writeText(document.getElementById('my-peer-id').innerText); alert('ID скопирован!'); }
+    function renameContact() { const n = prompt("Имя контакта:", db[currentPeerId].name); if(n) { db[currentPeerId].name = n; saveDb(); selectChat(currentPeerId); } }
+    function clearAll() { if(confirm("Внимание! Это удалит все чаты и историю сообщений. Продолжить?")) { localStorage.clear(); location.reload(); } }
+    function exportHistory() {
+        let txt = "SIMPLE CHAT - HISTORY LOG\n";
+        Object.keys(db).forEach(id => {
+            txt += `\n==============================\nЧАТ С: ${db[id].name} (ID: ${id})\n==============================\n`;
+            db[id].history.forEach(m => txt += `[${m.time}] ${m.user}: ${m.text}\n`);
+        });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type:'text/plain'})); a.download = "simple-chat-history.txt"; a.click();
+    }
+
+    window.onfocus = () => { if (currentPeerId && connections[currentPeerId]?.open) connections[currentPeerId].send({ type: 'read_all' }); };
+    document.getElementById('msg-input').onkeypress = e => { if(e.key === 'Enter') sendMsg(); };
+    renderContacts();
+</script>
+</body>
+</html>
